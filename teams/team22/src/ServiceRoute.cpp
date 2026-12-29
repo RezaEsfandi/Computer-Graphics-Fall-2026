@@ -28,18 +28,15 @@ void ServiceRoute::drawVehicle() const {
     // Sloping windshields and roof (each window is a single glass face).
     color(glass);
     glBegin(GL_QUADS);
-    glNormal3f(0,.65f,.76f);
-    glVertex3f(-.70f,.84f,.90f); glVertex3f(.70f,.84f,.90f);
-    glVertex3f(.58f,1.30f,.50f); glVertex3f(-.58f,1.30f,.50f);
-    glNormal3f(0,.65f,-.76f);
-    glVertex3f(.70f,.84f,-.96f); glVertex3f(-.70f,.84f,-.96f);
-    glVertex3f(-.58f,1.30f,-.57f); glVertex3f(.58f,1.30f,-.57f);
+    flatQuad({-.70f,.84f,.90f},{.70f,.84f,.90f},
+             {.58f,1.30f,.50f},{-.58f,1.30f,.50f});
+    flatQuad({.70f,.84f,-.96f},{-.70f,.84f,-.96f},
+             {-.58f,1.30f,-.57f},{.58f,1.30f,-.57f});
     for(float side : {-1.f,1.f}) {
-        glNormal3f(side,.2f,0);
         const float front=side>0?-.96f:.90f, back=side>0?.90f:-.96f;
         const float topFront=side>0?-.57f:.50f, topBack=side>0?.50f:-.57f;
-        glVertex3f(side*.70f,.84f,back); glVertex3f(side*.70f,.84f,front);
-        glVertex3f(side*.58f,1.30f,topFront); glVertex3f(side*.58f,1.30f,topBack);
+        flatQuad({side*.70f,.84f,back},{side*.70f,.84f,front},
+                 {side*.58f,1.30f,topFront},{side*.58f,1.30f,topBack});
     }
     glEnd();
     block(0,1.315f,-.035f,1.21f,.075f,1.13f,paint);

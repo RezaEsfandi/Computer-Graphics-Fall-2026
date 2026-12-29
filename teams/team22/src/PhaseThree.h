@@ -14,7 +14,7 @@ public:
     void init(citylab::Context& ctx);
 
     void drawTexturedPlane(unsigned texture, float x, float y, float z,
-                           float width, float depth, float repeatsPerMeter, bool mipmaps = true) const;
+                           float width, float depth, float repeatsPerMeter) const;
     void drawStaticGeometry(bool flatRoofNormals) const;
     void applyTextureFiltering(bool mipmapsEnabled) const;
     void configureLights(const citylab::Frame& frame, float evZ,
@@ -25,6 +25,7 @@ public:
 
     unsigned asphaltTexture() const { return asphalt_; }
     unsigned paverTexture() const { return pavers_; }
+    unsigned woodTexture() const { return wood_; }
     unsigned steelTexture() const { return steel_; }
 
 private:
@@ -36,6 +37,7 @@ private:
     unsigned roof_ = 0;
     unsigned steel_ = 0;
     unsigned sign_ = 0;
+    unsigned wood_ = 0;
 
     std::unique_ptr<MeshData> roofMesh_;
     std::unique_ptr<MeshData> flatRoofMesh_;

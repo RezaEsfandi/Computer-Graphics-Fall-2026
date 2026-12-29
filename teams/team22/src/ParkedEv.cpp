@@ -18,13 +18,13 @@ constexpr float axleRear = 1.32f;
 constexpr float tireRadius = .327f;
 constexpr float archRadius = .393f;
 constexpr float rocker = .235f;
+GLuint movingBodyLists[2]{};
+GLuint movingWheelList = 0;
 
 void panel(glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, Color shade) {
-    const auto normal = glm::normalize(glm::cross(b - a, c - a));
     color(shade);
     glBegin(GL_QUADS);
-    glNormal3f(normal.x, normal.y, normal.z);
-    for (const auto& p : {a, b, c, d}) glVertex3f(p.x, p.y, p.z);
+    flatQuad(a,b,c,d);
     glEnd();
 }
 
@@ -37,12 +37,9 @@ void sidePanel(float side, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, C
     }
 }
 
-void wheel(float side, float z, int slices, int spokes, float spin=0) {
+void wheelMesh(int slices, int spokes) {
     using namespace citylab;
     glPushMatrix();
-    glTranslatef(side * .745f, tireRadius, z);
-    glRotatef(-90 * side, 0, 0, 1);
-    glRotatef(side*spin,0,1,0);
     color(rubber);
     shapes::cylinder(tireRadius, .228f, slices);
     glTranslatef(0, .230f, 0);
@@ -59,6 +56,16 @@ void wheel(float side, float z, int slices, int spokes, float spin=0) {
     }
     color(rim);
     shapes::cylinder(.058f, .015f, 10);
+    glPopMatrix();
+}
+
+void wheel(float side, float z, int slices, int spokes, float spin=0, bool cached=false) {
+    glPushMatrix();
+    glTranslatef(side * .745f, tireRadius, z);
+    glRotatef(-90 * side, 0, 0, 1);
+    glRotatef(side*spin,0,1,0);
+    if (cached) glCallList(movingWheelList);
+    else wheelMesh(slices,spokes);
     glPopMatrix();
 }
 
@@ -204,15 +211,28 @@ void buildParkedEv(citylab::Context& ctx, float x, float z) {
     parkedCar(ctx, x, z, evPaint, false);
 }
 
+void initMovingEvGeometry() {
+    movingWheelList = glGenLists(1);
+    glNewList(movingWheelList,GL_COMPILE);
+    wheelMesh(12,4);
+    glEndList();
+    for (int open=0;open<2;++open) {
+        movingBodyLists[open]=glGenLists(1);
+        glNewList(movingBodyLists[open],GL_COMPILE);
+        paving(0,.009f,0,1.98f,4.44f,{.08f,.15f,.14f});
+        bodyShell(evPaint,float(open));
+        glasshouse(evPaint,false,float(open));
+        trim(evPaint);
+        glEndList();
+    }
+}
+
 void drawMovingEv(float x,float z,float spin,float door) {
     glPushMatrix();
     glTranslatef(x,.033f,z);
-    paving(0,.009f,0,1.98f,4.44f,{.08f,.15f,.14f});
-    bodyShell(evPaint,door);
-    glasshouse(evPaint,false,door);
-    trim(evPaint);
+    glCallList(movingBodyLists[door>0 ? 1 : 0]);
     for(float side:{-1.f,1.f})
-        for(float axle:{axleFront,axleRear}) wheel(side,axle,12,4,-spin);
+        for(float axle:{axleFront,axleRear}) wheel(side,axle,12,4,-spin,true);
     // Charge inlet remains on the body while the cable moves independently.
     block(.962f,.725f,-1.34f,.038f,.115f,.14f,sill);
     if(door>0) {

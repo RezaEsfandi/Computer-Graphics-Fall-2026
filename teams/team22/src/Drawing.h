@@ -10,6 +10,17 @@ inline void color(Color c) {
     glColor3f(c.r, c.g, c.b);
 }
 
+// Caller provides outward CCW vertices inside GL_QUADS. Skip any
+// degenerate face rather than submitting an undefined (NaN) normal.
+inline void flatQuad(glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {
+    const auto cross = glm::cross(b-a,c-a);
+    const float squared = glm::dot(cross,cross);
+    if (!(squared > 1e-14f)) return;
+    const auto n = cross / std::sqrt(squared);
+    glNormal3f(n.x,n.y,n.z);
+    for (const auto& v : {a,b,c,d}) glVertex3f(v.x,v.y,v.z);
+}
+
 inline void block(float x, float y, float z, float w, float h, float d, Color c) {
     glPushMatrix();
     glTranslatef(x, y, z);

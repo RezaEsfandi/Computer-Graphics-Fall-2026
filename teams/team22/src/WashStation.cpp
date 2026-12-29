@@ -101,11 +101,11 @@ void WashStation::draw() const {
     glDisable(GL_LIGHTING);
     glDisable(GL_CULL_FACE);
     glBegin(GL_TRIANGLES);
-    glNormal3f(0,0,1);
     for (const auto& d : spray_.drops()) {
         const float u = d.age/d.life, r = .031f-.015f*u;
         const auto direction = glm::normalize(d.velocity);
-        const auto side = glm::normalize(glm::cross(direction, glm::vec3{0,0,1}));
+        const auto reference = std::abs(direction.z) < .95f ? glm::vec3{0,0,1} : glm::vec3{1,0,0};
+        const auto side = glm::normalize(glm::cross(direction, reference));
         const auto other = glm::cross(direction,side);
         const auto tip = d.p + direction * (r*2.7f);
         const auto tail = d.p - direction * r;
@@ -113,6 +113,8 @@ void WashStation::draw() const {
         // Two crossed streaks remain readable from either side of the wash.
         for (const auto across : {side, other}) {
             const auto a = tail - across*r, b = tail + across*r;
+            const auto normal = glm::normalize(glm::cross(b-a,tip-a));
+            glNormal3f(normal.x,normal.y,normal.z);
             glVertex3f(a.x,a.y,a.z);
             glVertex3f(b.x,b.y,b.z);
             glVertex3f(tip.x,tip.y,tip.z);

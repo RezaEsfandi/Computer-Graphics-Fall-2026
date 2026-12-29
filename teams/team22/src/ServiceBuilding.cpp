@@ -1,3 +1,4 @@
+#include "PersianSign.h"
 #include "ServiceBuilding.h"
 #include "Drawing.h"
 
@@ -198,63 +199,8 @@ void lampBar(float x, float y, float z, float length) {
     glPopAttrib();
 }
 
-void wallLetter(float x, float y, float z, const char* const (&rows)[5]) {
-    constexpr float pixel = .073f;
-    glBegin(GL_QUADS);
-    glNormal3f(0, 0, 1);
-    for (int row = 0; row < 5; ++row) {
-        int col = 0;
-        while (col < 5) {
-            if (rows[row][col] != '#') {
-                ++col;
-                continue;
-            }
-            const float left = x + col * pixel;
-            do { ++col; } while (col < 5 && rows[row][col] == '#');
-            const float right = x + col * pixel;
-            const float dy = y + (4 - row) * pixel;
-            glVertex3f(left, dy, z);
-            glVertex3f(right, dy, z);
-            glVertex3f(right, dy + pixel, z);
-            glVertex3f(left, dy + pixel, z);
-        }
-    }
-    glEnd();
-}
-
 void serviceSign(float x, float y, float z, const char* word) {
-    constexpr const char* alphabet = "ACDEFHIKLMNOPRSTUVWX";
-    constexpr const char* letters[][5] = {
-        {".###.", "#...#", "#####", "#...#", "#...#"},
-        {".####", "#....", "#....", "#....", ".####"},
-        {"####.", "#...#", "#...#", "#...#", "####."},
-        {"#####", "#....", "####.", "#....", "#####"},
-        {"#####", "#....", "####.", "#....", "#...."},
-        {"#...#", "#...#", "#####", "#...#", "#...#"},
-        {"#####", "..#..", "..#..", "..#..", "#####"},
-        {"#...#", "#..#.", "###..", "#..#.", "#...#"},
-        {"#....", "#....", "#....", "#....", "#####"},
-        {"#...#", "##.##", "#.#.#", "#...#", "#...#"},
-        {"#...#", "##..#", "#.#.#", "#..##", "#...#"},
-        {".###.", "#...#", "#...#", "#...#", ".###."},
-        {"####.", "#...#", "####.", "#....", "#...."},
-        {"####.", "#...#", "####.", "#..#.", "#...#"},
-        {".####", "#....", ".###.", "....#", "####."},
-        {"#####", "..#..", "..#..", "..#..", "..#.."},
-        {"#...#", "#...#", "#...#", "#...#", ".###."},
-        {"#...#", "#...#", "#...#", ".#.#.", "..#.."},
-        {"#...#", "#...#", "#.#.#", "##.##", "#...#"},
-        {"#...#", ".#.#.", "..#..", ".#.#.", "#...#"}
-    };
-    drawing::color(porcelain);
-    for (; *word; ++word, x += .49f) {
-        for (int i = 0; alphabet[i]; ++i) {
-            if (alphabet[i] == *word) {
-                wallLetter(x, y, z, letters[i]);
-                break;
-            }
-        }
-    }
+    latinSign(x,y,z,word,porcelain);
 }
 
 constexpr float coolerZ = -36.98f;

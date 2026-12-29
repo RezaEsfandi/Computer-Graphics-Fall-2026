@@ -78,6 +78,11 @@ std::vector<unsigned char> texturePixels(int kind, int size = 64) {
                 r = 154.f + streak + grain * .15f;
                 g = 172.f + streak + grain * .15f;
                 b = 173.f + streak + grain * .15f;
+            } else if (kind == 5) {  // Oiled timber, longitudinal grain.
+                const float wave = std::sin(2*pi*y/size);
+                const float fibre = std::sin(2*pi*(8.f*x/size+.14f*wave));
+                const float grainLine = fibre*fibre*fibre*7.f + grain*.26f;
+                r=163.f+grainLine; g=108.f+grainLine; b=65.f+grainLine;
             } else {  // Repeating wayfinding bands for the entrance sign.
                 const bool stripe = y < 9 || (y >= 27 && y < 36) || (y >= 54);
                 if (stripe) {
@@ -455,6 +460,7 @@ void PhaseThree::init(citylab::Context& ctx) {
     roof_ = makeTexture(ctx, 2);
     steel_ = makeTexture(ctx, 3);
     sign_ = makeTexture(ctx, 4, false);
+    wood_ = makeTexture(ctx, 5);
 
     ControlSurface control;
     constexpr std::array<float, 4> height0{{3.54f, 4.31f, 4.31f, 3.54f}};
@@ -499,12 +505,10 @@ void PhaseThree::init(citylab::Context& ctx) {
 
 void PhaseThree::drawTexturedPlane(unsigned texture, float x, float y, float z,
                                    float width, float depth,
-                                   float repeatsPerMeter, bool mipmaps) const {
+                                   float repeatsPerMeter) const {
     glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, texture);
-    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
-                    mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
     setMaterial(matteSpecular, 0.f);
     glColor3f(1, 1, 1);
@@ -539,7 +543,7 @@ void PhaseThree::applyTextureFiltering(bool mipmapsEnabled) const {
     mipmapState_ = int(mipmapsEnabled);
     GLint priorBinding=0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D,&priorBinding);
-    const unsigned textures[] = {asphalt_, pavers_, roof_, steel_, sign_};
+    const unsigned textures[] = {asphalt_, pavers_, roof_, steel_, sign_, wood_};
     const GLint minFilter = mipmapsEnabled ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST;
     for (const unsigned texture : textures) {
         if (texture == 0) continue;

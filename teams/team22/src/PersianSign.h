@@ -6,6 +6,7 @@
 namespace team22 {
 enum class Notice { noCard, noRequest, premium, tanker, noParking, office, staff };
 
+void latinSign(float x,float y,float z,const char* word,glm::vec3 shade);
 void initPersianSigns(citylab::Context& ctx);
 
 // Draw centered Persian lettering in the local XY plane, facing +Z.

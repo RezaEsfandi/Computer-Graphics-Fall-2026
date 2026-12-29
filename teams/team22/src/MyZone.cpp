@@ -791,6 +791,7 @@ public:
     void init(citylab::Context& ctx) override {
         phaseThree_.init(ctx);
         initPersianSigns(ctx);
+        initMovingEvGeometry();
         for (float x : {-24.f, -15.f, -6.f}) {
             for (float z : {-6.f, 6.f})
                 ctx.addCollider({x - .24f, 0, z + fuelDepth - .30f}, {x + .24f, 5.3f + std::abs(x + 15) * .194f, z + fuelDepth + .30f});
@@ -820,6 +821,18 @@ public:
         buildWaitingTerrace(ctx);
         buildServiceBuilding(ctx);
         sign();
+        glEndList();
+        surfaceList_=glGenLists(1);
+        glNewList(surfaceList_,GL_COMPILE);
+        phaseThree_.drawTexturedPlane(phaseThree_.asphaltTexture(),0,.016f,-1.5f,
+                                      68.f,81.f,.55f);
+        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),-15,.022f,fuelDepth,
+                                      28.1f,18.4f,.25f);
+        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),0,.022f,-.75f,
+                                      3.46f,51.5f,.25f);
+        // Preserve the modelled plank joints (.129 m) and edge trim (.132 m).
+        phaseThree_.drawTexturedPlane(phaseThree_.woodTexture(),18,.122f,-17,
+                                      12.1f,6.02f,1.f);
         glEndList();
         reset();
     }
@@ -879,12 +892,7 @@ public:
         glPushAttrib(GL_ENABLE_BIT | GL_LIGHTING_BIT | GL_TEXTURE_BIT |
                      GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glCallList(scenery_);
-        phaseThree_.drawTexturedPlane(phaseThree_.asphaltTexture(),0,.016f,-1.5f,
-                                      68.f,81.f,.55f,mipmapsEnabled_);
-        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),-15,.022f,fuelDepth,
-                                      28.1f,18.4f,.25f,mipmapsEnabled_);
-        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),0,.022f,-.75f,
-                                      3.46f,51.5f,.25f,mipmapsEnabled_);
+        glCallList(surfaceList_);
         phaseThree_.drawStaticGeometry(flatRoofNormals_);
         phaseThree_.drawShadows(ctx.frame(), ev_.z);
         phaseThree_.drawNightFixtures(ctx.frame(), ev_.z);
@@ -934,6 +942,7 @@ public:
 
 private:
     GLuint scenery_ = 0;
+    GLuint surfaceList_ = 0;
     PhaseThree phaseThree_;
     ServiceRoute route_;
     WashStation wash_;
