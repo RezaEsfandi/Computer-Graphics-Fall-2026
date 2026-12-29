@@ -53,8 +53,7 @@ void tankVertex(TankRing ring, int slice, bool cap = false) {
         glTexCoord2f(.5f + p.x / (2.f * ring.radius),
                      .5f - p.z / (2.f * ring.radius));
     } else {
-        const float repeats = std::max(
-            1.f, std::round(2.f * 3.14159265359f * ring.radius / .85f));
+        constexpr float repeats = 10.f;
         glTexCoord2f(repeats * (static_cast<float>(slice) / tankSlices),
                      ring.height / .75f);
     }
@@ -80,16 +79,19 @@ void tankShell(unsigned texture) {
     glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, polished);
     glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 72.f);
     for (std::size_t row = 1; row < tankProfile.size(); ++row) {
-        const auto lower = tankProfile[row - 1];
-        const auto upper = tankProfile[row];
         color({1.f, 1.f, 1.f});
         glBegin(GL_QUAD_STRIP);
         for (int slice = 0; slice <= tankSlices; ++slice) {
-            const auto normal = glm::normalize(rotateProfilePoint(
-                upper.height - lower.height, lower.radius - upper.radius, slice));
-            glNormal3f(normal.x, normal.y, normal.z);
-            tankVertex(upper, slice);
-            tankVertex(lower, slice);
+            const auto emit = [&](std::size_t index) {
+                const auto a = tankProfile[index == 0 ? 0 : index-1];
+                const auto b = tankProfile[std::min(index+1,tankProfile.size()-1)];
+                const auto normal = glm::normalize(rotateProfilePoint(
+                    b.height-a.height,a.radius-b.radius,slice));
+                glNormal3f(normal.x,normal.y,normal.z);
+                tankVertex(tankProfile[index],slice);
+            };
+            emit(row);
+            emit(row-1);
         }
         glEnd();
     }

@@ -169,8 +169,14 @@ void pump(float x, float z, Color grade, bool premium, bool refueling) {
     glTranslatef(x, .20f, z);
     glPushMatrix();
     glScalef(1.05f, 1.8f, .78f);
+    glPushAttrib(GL_LIGHTING_BIT);
+    constexpr GLfloat enamelSpecular[] = {.36f,.39f,.40f,1.f};
+    constexpr float enamelShininess=12.f;
+    glMaterialfv(GL_FRONT_AND_BACK,GL_SPECULAR,enamelSpecular);
+    glMaterialf(GL_FRONT_AND_BACK,GL_SHININESS,enamelShininess);
     color(white);
     prism(cabinet, 0, 1);
+    glPopAttrib();
     glPopMatrix();
     for (float side : {-1.f, 1.f}) {
         block(0, .54f, side * .399f, .76f, .72f, .035f, grade);
@@ -700,18 +706,14 @@ void fuelLaneMarkings(float gateDepth) {
         paving(x, .033f, gateDepth - 14.75f, 1.58f, .14f, exitPaint);
 }
 
-void terrain(Context& ctx, const PhaseThree& phaseThree) {
+void terrain(Context& ctx) {
     const auto& plot = ctx.plot();
     const float halfWidth = plot.width / 2;
     const float halfDepth = plot.depth / 2;
     paving(0, .009f, 0, plot.width, plot.depth, grass);
     constexpr float drivewayLength = 11.f;
-    constexpr float rearVerge = 8.f;
     // The driveway and the central asphalt meet at one edge without overlapping.
-    phaseThree.drawTexturedPlane(
-        phaseThree.asphaltTexture(), 0, .016f,
-        (rearVerge - drivewayLength) / 2,
-        plot.width - 12, plot.depth - rearVerge - drivewayLength, .55f);
+
     // Keep the entire gate clear and flare into the forecourt before the
     // pedestrian spine begins. The city owns the sidewalk beyond the gate.
     const float throat = plot.gateWidth / 2;
@@ -724,8 +726,7 @@ void terrain(Context& ctx, const PhaseThree& phaseThree) {
     prism(driveway, .015f, .018f);
     // Textured concrete at the pumps, sandstone at the building, and a
     // separate asphalt texture on the moving-vehicle lanes.
-    phaseThree.drawTexturedPlane(phaseThree.paverTexture(), -15, .022f,
-                                 fuelDepth, 28.1f, 18.4f, .25f);
+
     for (int i = -4; i <= 4; ++i)
         paving(-15, .024f, fuelDepth + i * 2.15f, 28.0f, .030f, {.43f, .45f, .43f});
     for (float x : {-28.8f, -1.2f})
@@ -737,20 +738,11 @@ void terrain(Context& ctx, const PhaseThree& phaseThree) {
     for (int i = -5; i <= 5; ++i)
         paving(i * 2.f, .024f, -27.85f, .027f, 3.48f, {.52f, .51f, .48f});
     paving(0, .021f, -26.4f, 46, 1.5f, concrete);
-    phaseThree.drawTexturedPlane(phaseThree.paverTexture(), 0, .022f, -.75f,
-                                 3.46f, 51.5f, .25f);
+
     for (float side : {-1.f, 1.f}) {
         paving(side * 1.68f, .033f, -.75f, .11f, 51.5f, {.91f, .79f, .44f});
         paving(side * 1.68f, .033f, -27.96f, .11f, 3.10f, {.91f, .79f, .44f});
     }
-    for (int row = 0; row < 23; ++row) {
-        const float z = 23.8f - row * 2.2f;
-        const Color tile = row % 3 == 1 ? Color{.79f, .76f, .68f} : Color{.83f, .80f, .72f};
-        for (float x : {-1.05f, 1.05f})
-            paving(x, .027f, z, 1.29f, 2.165f, tile);
-        paving(0, .027f, z, .77f, 2.165f, {.90f, .86f, .77f});
-    }
-
     for (float side : {-1.f, 1.f}) {
         planter(side * 7.6f, halfDepth - 2.7f, 2.25f, 1.12f);
         for (float z : {-12.8f, 7.f})
@@ -798,6 +790,7 @@ class FuelStation : public citylab::Zone {
 public:
     void init(citylab::Context& ctx) override {
         phaseThree_.init(ctx);
+        initPersianSigns(ctx);
         for (float x : {-24.f, -15.f, -6.f}) {
             for (float z : {-6.f, 6.f})
                 ctx.addCollider({x - .24f, 0, z + fuelDepth - .30f}, {x + .24f, 5.3f + std::abs(x + 15) * .194f, z + fuelDepth + .30f});
@@ -814,7 +807,7 @@ public:
 
         scenery_ = glGenLists(1);
         glNewList(scenery_, GL_COMPILE);
-        terrain(ctx, phaseThree_);
+        terrain(ctx);
         route_.drawQueueMarking();
         canopy(ctx);
         wash_.build(ctx);
@@ -827,7 +820,6 @@ public:
         buildWaitingTerrace(ctx);
         buildServiceBuilding(ctx);
         sign();
-        drawServiceGlazing();
         glEndList();
         reset();
     }
@@ -860,6 +852,7 @@ public:
         showRoute_ = toggleBarrier_ = toggleRoute_ = false;
         showNormals_ = flatRoofNormals_ = false;
         mipmapsEnabled_ = ambientEnabled_ = true;
+        spotMode_ = 0;
         chargePhase_ = 0;
         ev_ = EvCycle::at(0);
         tanker_ = TankerCycle::at(0);
@@ -876,14 +869,22 @@ public:
         if (key == 'n') flatRoofNormals_ = !flatRoofNormals_;
         if (key == 'm') mipmapsEnabled_ = !mipmapsEnabled_;
         if (key == 'i') ambientEnabled_ = !ambientEnabled_;
+        if (key == 'o') spotMode_ = (spotMode_ + 1) % 4;
     }
 
     void draw(const citylab::Context& ctx) const override {
+        // The host restores plot-specific lights after draw and samples them first.
+        phaseThree_.configureLights(ctx.frame(), ev_.z, ambientEnabled_,spotMode_);
+        phaseThree_.applyTextureFiltering(mipmapsEnabled_);
         glPushAttrib(GL_ENABLE_BIT | GL_LIGHTING_BIT | GL_TEXTURE_BIT |
                      GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        phaseThree_.applyTextureFiltering(mipmapsEnabled_);
-        phaseThree_.configureLights(ctx.frame(), ev_.z, ambientEnabled_);
         glCallList(scenery_);
+        phaseThree_.drawTexturedPlane(phaseThree_.asphaltTexture(),0,.016f,-1.5f,
+                                      68.f,81.f,.55f,mipmapsEnabled_);
+        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),-15,.022f,fuelDepth,
+                                      28.1f,18.4f,.25f,mipmapsEnabled_);
+        phaseThree_.drawTexturedPlane(phaseThree_.paverTexture(),0,.022f,-.75f,
+                                      3.46f,51.5f,.25f,mipmapsEnabled_);
         phaseThree_.drawStaticGeometry(flatRoofNormals_);
         phaseThree_.drawShadows(ctx.frame(), ev_.z);
         phaseThree_.drawNightFixtures(ctx.frame(), ev_.z);
@@ -908,7 +909,26 @@ public:
         drawRefueling(-6.f, fuelDepth + 3.6f, refuel_);
         drawFuelMeter(-6.f, fuelDepth + 3.6f, refuel_);
         drawShopCycle(shop_);
-        if (showNormals_) phaseThree_.drawNormalOverlay();
+        drawServiceGlazing();
+        if (showNormals_) {
+            phaseThree_.drawNormalOverlay(ctx.frame());
+            glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT);
+            glDisable(GL_LIGHTING);
+            glColor3f(1,.9f,.12f);
+            glBegin(GL_LINES);
+            // Samples of the custom cabinet, in its scaled world coordinates.
+            for (std::size_t k=0;k<cabinet.size();++k) {
+                const auto a=cabinet[k]*glm::vec2{1.05f,.78f};
+                const auto b=cabinet[(k+1)%cabinet.size()]*glm::vec2{1.05f,.78f};
+                const auto n=glm::normalize(glm::vec2{b.y-a.y,a.x-b.x});
+                const auto m=(a+b)*.5f;
+                glVertex3f(-24.f+m.x,1.10f,12.4f+m.y);
+                glVertex3f(-24.f+m.x+n.x*.32f,1.10f,12.4f+m.y+n.y*.32f);
+            }
+            glVertex3f(-24.f,2.f,12.4f); glVertex3f(-24.f,2.32f,12.4f);
+            glEnd();
+            glPopAttrib();
+        }
         glPopAttrib();
     }
 
@@ -929,6 +949,7 @@ private:
     bool flatRoofNormals_ = false;
     bool mipmapsEnabled_ = true;
     bool ambientEnabled_ = true;
+    int spotMode_ = 0;
 };
 }  // namespace team22
 

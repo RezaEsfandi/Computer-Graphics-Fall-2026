@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -57,9 +58,9 @@ std::vector<unsigned char> texturePixels(int kind, int size = 64) {
             float r = 0, g = 0, b = 0;
             if (kind == 0) {  // Fine, dark asphalt aggregate.
                 const float fleck = (random % 17u == 0u) ? 21.f : 0.f;
-                r = 47.f + grain + fleck;
-                g = 54.f + grain + fleck;
-                b = 59.f + grain + fleck;
+                r = 69.f + grain + fleck;
+                g = 77.f + grain + fleck;
+                b = 84.f + grain + fleck;
             } else if (kind == 1) {  // Large warm stone pavers with recessed joints.
                 const bool joint = x % 16 < 2 || y % 16 < 2 ||
                                    ((y / 16) % 2 == 1 && (x + 8) % 16 < 2);
@@ -102,9 +103,24 @@ std::vector<unsigned char> texturePixels(int kind, int size = 64) {
 unsigned makeTexture(citylab::Context& ctx, int kind, bool repeat = true) {
     constexpr int size = 64;
     const auto pixels = texturePixels(kind, size);
-    return ctx.createTexture(size, size, pixels.data(),
-                             citylab::TextureOptions{repeat, true, false});
+    const unsigned texture=ctx.createTexture(size,size,pixels.data(),
+                             citylab::TextureOptions{repeat,true,false});
+    // Isolate mip selection from anisotropic filtering for the comparison.
+    const auto* extensions=reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+    if (texture && extensions && std::strstr(extensions,"GL_EXT_texture_filter_anisotropic")) {
+        GLint previous=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+        glBindTexture(GL_TEXTURE_2D,texture);
+        constexpr GLenum maxAnisotropy=0x84FE;
+        glTexParameterf(GL_TEXTURE_2D,maxAnisotropy,1.f);
+        glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(previous));
+    }
+    return texture;
 }
+
+constexpr Color matteSpecular{0.f};
+constexpr Color satinSpecular{.36f,.39f,.40f};
+constexpr float satinShininess = 12.f;
 
 void setMaterial(Color specular, float shininess, Color emission = Color{0}) {
     const GLfloat spec[] = {specular.r, specular.g, specular.b, 1.f};
@@ -183,8 +199,8 @@ SurfaceSample evaluate(const ControlSurface& control, float u, float v) {
     return result;
 }
 
-PhaseThree::MeshData makeRoofMesh(const ControlSurface& control) {
-    constexpr int steps = 6;
+PhaseThree::MeshData makeRoofMesh(const ControlSurface& control, float offset) {
+    constexpr int steps = 10;
     PhaseThree::MeshData mesh;
     std::array<std::array<Vertex, steps + 1>, steps + 1> grid{};
     for (int i = 0; i <= steps; ++i) {
@@ -196,7 +212,7 @@ PhaseThree::MeshData makeRoofMesh(const ControlSurface& control) {
             const auto normal = glm::length(rawNormal) > 1e-6f
                                     ? glm::normalize(rawNormal)
                                     : glm::vec3{0, 1, 0};
-            grid[i][j] = {sample.point, normal, {v * 16.f, u * 8.f}};
+            grid[i][j] = {sample.point, normal, {v * 16.f, (offset + u * .5f) * 8.f}};
             if (i % 2 == 0 && j % 2 == 0)
                 mesh.normalSamples.emplace_back(sample.point, normal);
         }
@@ -208,15 +224,13 @@ PhaseThree::MeshData makeRoofMesh(const ControlSurface& control) {
             strip.push_back(grid[i][j]);
             strip.push_back(grid[i + 1][j]);
         }
-        strip.push_back(grid[i][steps]);
-        strip.push_back(grid[i + 1][steps]);
         mesh.strips.push_back(std::move(strip));
     }
     return mesh;
 }
 
-PhaseThree::MeshData makeFlatRoofMesh(const ControlSurface& control) {
-    constexpr int steps = 6;
+PhaseThree::MeshData makeFlatRoofMesh(const ControlSurface& control, float offset) {
+    constexpr int steps = 10;
     PhaseThree::MeshData mesh;
     for (int i = 0; i < steps; ++i) {
         const float u0 = static_cast<float>(i) / steps;
@@ -228,10 +242,10 @@ PhaseThree::MeshData makeFlatRoofMesh(const ControlSurface& control) {
             const auto sample10 = evaluate(control, u1, v0);
             const auto sample01 = evaluate(control, u0, v1);
             const auto sample11 = evaluate(control, u1, v1);
-            const glm::vec2 uv00{v0 * 16.f, u0 * 8.f};
-            const glm::vec2 uv10{v0 * 16.f, u1 * 8.f};
-            const glm::vec2 uv01{v1 * 16.f, u0 * 8.f};
-            const glm::vec2 uv11{v1 * 16.f, u1 * 8.f};
+            const glm::vec2 uv00{v0 * 16.f, (offset + u0 * .5f) * 8.f};
+            const glm::vec2 uv10{v0 * 16.f, (offset + u1 * .5f) * 8.f};
+            const glm::vec2 uv01{v1 * 16.f, (offset + u0 * .5f) * 8.f};
+            const glm::vec2 uv11{v1 * 16.f, (offset + u1 * .5f) * 8.f};
             const auto normalA = glm::normalize(glm::cross(
                 sample10.point - sample00.point,
                 sample01.point - sample00.point));
@@ -334,16 +348,28 @@ void drawPlaneQuad(float x, float y, float z, float width, float depth,
                    float uRepeat, float vRepeat) {
     const float halfW = width * .5f;
     const float halfD = depth * .5f;
-    glBegin(GL_QUADS);
-    glNormal3f(0, 1, 0);
-    glTexCoord2f(0, 0); glVertex3f(x - halfW, y, z - halfD);
-    glTexCoord2f(uRepeat, 0); glVertex3f(x + halfW, y, z - halfD);
-    glTexCoord2f(uRepeat, vRepeat); glVertex3f(x + halfW, y, z + halfD);
-    glTexCoord2f(0, vRepeat); glVertex3f(x - halfW, y, z + halfD);
-    glEnd();
+    const int nx = std::max(1, int(std::ceil(width / 3.f)));
+    const int nz = std::max(1, int(std::ceil(depth / 3.f)));
+    for (int j = 0; j < nz; ++j) {
+        glBegin(GL_TRIANGLE_STRIP);
+        glNormal3f(0, 1, 0);
+        for (int i = 0; i <= nx; ++i) {
+            for (int row : {j, j + 1}) {
+                const float u = float(i) / nx, v = float(row) / nz;
+                glTexCoord2f(u * uRepeat, v * vRepeat);
+                glVertex3f(x - halfW + width * u, y, z - halfD + depth * v);
+            }
+        }
+        glEnd();
+    }
 }
 
 using Quad = std::array<glm::vec3, 4>;
+glm::vec3 fuelRoofCorner(float side,float z) {
+    const float a=glm::radians(11.f);
+    return {-15.f+side*(14.f*std::cos(a)-.64f*std::sin(a)),
+            5.3f+14.f*std::sin(a)+.64f*std::cos(a),z};
+}
 
 void drawShadow(const std::vector<glm::vec3>& points, const Color& color,
                 float alpha) {
@@ -416,6 +442,7 @@ void setPointLight(GLenum light, glm::vec3 position, Color ambient,
     glLightf(light, GL_CONSTANT_ATTENUATION, 1.f);
     glLightf(light, GL_LINEAR_ATTENUATION, .03f);
     glLightf(light, GL_QUADRATIC_ATTENUATION, .003f);
+    glLightf(light, GL_SPOT_CUTOFF, 180.f);
 }
 }  // namespace
 
@@ -430,8 +457,8 @@ void PhaseThree::init(citylab::Context& ctx) {
     sign_ = makeTexture(ctx, 4, false);
 
     ControlSurface control;
-    constexpr std::array<float, 4> height0{{3.85f, 4.62f, 4.62f, 3.85f}};
-    constexpr std::array<float, 4> height1{{3.60f, 5.25f, 5.25f, 3.60f}};
+    constexpr std::array<float, 4> height0{{3.54f, 4.31f, 4.31f, 3.54f}};
+    constexpr std::array<float, 4> height1{{3.54f, 4.94f, 4.94f, 3.54f}};
     for (int i = 0; i < 4; ++i) {
         for (int j = 0; j < 4; ++j) {
             const float z = -20.f + 2.f * i;
@@ -440,19 +467,46 @@ void PhaseThree::init(citylab::Context& ctx) {
             control.points[i][j] = {x, y, z};
         }
     }
-    roofMesh_ = std::make_unique<MeshData>(makeRoofMesh(control));
-    flatRoofMesh_ = std::make_unique<MeshData>(makeFlatRoofMesh(control));
+    // Exact subdivision preserves the surface and C1 continuity at u = 0.5.
+    ControlSurface left, right;
+    for (int j = 0; j < 4; ++j) {
+        const auto a = control.points[0][j], b = control.points[1][j];
+        const auto c = control.points[2][j], d = control.points[3][j];
+        const auto ab = (a+b)*.5f, bc = (b+c)*.5f, cd = (c+d)*.5f;
+        const auto abc = (ab+bc)*.5f, bcd = (bc+cd)*.5f;
+        const auto mid = (abc+bcd)*.5f;
+        left.points[0][j]=a; left.points[1][j]=ab;
+        left.points[2][j]=abc; left.points[3][j]=mid;
+        right.points[0][j]=mid; right.points[1][j]=bcd;
+        right.points[2][j]=cd; right.points[3][j]=d;
+    }
+    roofMesh_ = std::make_unique<MeshData>(makeRoofMesh(left, 0.f));
+    auto other = makeRoofMesh(right, .5f);
+    roofMesh_->strips.insert(roofMesh_->strips.end(), other.strips.begin(), other.strips.end());
+    roofMesh_->normalSamples.insert(roofMesh_->normalSamples.end(), other.normalSamples.begin(), other.normalSamples.end());
+    flatRoofMesh_ = std::make_unique<MeshData>(makeFlatRoofMesh(left, 0.f));
+    auto flatOther = makeFlatRoofMesh(right, .5f);
+    flatRoofMesh_->triangles.insert(flatRoofMesh_->triangles.end(), flatOther.triangles.begin(), flatOther.triangles.end());
+    roofMidpoint_ = evaluate(control, .5f, .5f).point;
     tankMesh_ = std::make_unique<MeshData>(makeTankMesh());
+    for (int i=0;i<2;++i) {
+        roofLists_[i]=glGenLists(1);
+        glNewList(roofLists_[i],GL_COMPILE);
+        drawMesh(i ? *flatRoofMesh_ : *roofMesh_, roof_);
+        glEndList();
+    }
 }
 
 void PhaseThree::drawTexturedPlane(unsigned texture, float x, float y, float z,
                                    float width, float depth,
-                                   float repeatsPerMeter) const {
+                                   float repeatsPerMeter, bool mipmaps) const {
     glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT);
     glEnable(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,
+                    mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    setMaterial({0, 0, 0}, 0.f);
+    setMaterial(matteSpecular, 0.f);
     glColor3f(1, 1, 1);
     drawPlaneQuad(x, y, z, width, depth,
                   width * repeatsPerMeter, depth * repeatsPerMeter);
@@ -463,8 +517,8 @@ void PhaseThree::drawStaticGeometry(bool flatRoofNormals) const {
     glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT |
                  GL_LINE_BIT);
     glShadeModel(flatRoofNormals ? GL_FLAT : GL_SMOOTH);
-    setMaterial({.78f, .80f, .82f}, 36.f);
-    drawMesh(flatRoofNormals ? *flatRoofMesh_ : *roofMesh_, roof_);
+    setMaterial(satinSpecular, satinShininess);
+    glCallList(roofLists_[flatRoofNormals ? 1 : 0]);
     glDisable(GL_TEXTURE_2D);
     glColor3f(.22f, .29f, .30f);
     glLineWidth(3.f);
@@ -472,8 +526,8 @@ void PhaseThree::drawStaticGeometry(bool flatRoofNormals) const {
     for (float x : {12.4f, 23.6f}) {
         for (float z : {-19.73f, -14.27f}) {
             glNormal3f(0, 0, 1);
-            glVertex3f(x, 3.25f, z);
-            glVertex3f(x, 3.85f, z);
+            glVertex3f(x, 3.53f, z);
+            glVertex3f(x, 3.64f, z);
         }
     }
     glEnd();
@@ -481,7 +535,10 @@ void PhaseThree::drawStaticGeometry(bool flatRoofNormals) const {
 }
 
 void PhaseThree::applyTextureFiltering(bool mipmapsEnabled) const {
-    glPushAttrib(GL_TEXTURE_BIT);
+    if (mipmapState_ == int(mipmapsEnabled)) return;
+    mipmapState_ = int(mipmapsEnabled);
+    GLint priorBinding=0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&priorBinding);
     const unsigned textures[] = {asphalt_, pavers_, roof_, steel_, sign_};
     const GLint minFilter = mipmapsEnabled ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST;
     for (const unsigned texture : textures) {
@@ -489,12 +546,12 @@ void PhaseThree::applyTextureFiltering(bool mipmapsEnabled) const {
         glBindTexture(GL_TEXTURE_2D, texture);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
     }
-    glPopAttrib();
+    glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(priorBinding));
 }
 
 void PhaseThree::configureLights(const citylab::Frame& frame, float evZ,
-                                 bool includeAmbient) const {
-    setMaterial({0, 0, 0}, 0.f);
+                                 bool includeAmbient, int spotMode) const {
+    setMaterial(matteSpecular, 0.f);
     const bool night = frame.daylight < .42f;
     const GLenum lights[] = {GL_LIGHT1, GL_LIGHT2, GL_LIGHT3, GL_LIGHT4};
     if (!night) {
@@ -506,14 +563,19 @@ void PhaseThree::configureLights(const citylab::Frame& frame, float evZ,
     const auto ambient = [includeAmbient](Color color) {
         return includeAmbient ? color : Color{0.f};
     };
-    setPointLight(GL_LIGHT1, {-15.f, 7.8f, 16.f}, ambient({.22f, .14f, .08f}),
+    setPointLight(GL_LIGHT1, {-15.f, 5.05f, 16.f}, ambient({.22f, .14f, .08f}),
                   {1.f, .61f, .34f}, {.50f, .36f, .22f});
-    setPointLight(GL_LIGHT2, {21.f, 6.1f, -2.6f}, ambient({.06f, .18f, .20f}),
+    setPointLight(GL_LIGHT2, {21.f, 3.75f, -2.6f}, ambient({.06f, .18f, .20f}),
                   {.36f, .88f, 1.f}, {.32f, .62f, .72f});
-    setPointLight(GL_LIGHT3, {14.f, 6.8f, -18.f}, ambient({.22f, .16f, .10f}),
+    setPointLight(GL_LIGHT3, {0.f, 4.3f, -28.f}, ambient({.22f, .16f, .10f}),
                   {1.f, .82f, .58f}, {.56f, .46f, .34f});
-    setPointLight(GL_LIGHT4, {21.f, 1.25f, evZ - 2.05f}, ambient({.10f, .12f, .14f}),
+    setPointLight(GL_LIGHT4, {21.f, .68f, evZ - 2.19f}, ambient({.10f, .12f, .14f}),
                   {.74f, .90f, 1.f}, {.42f, .54f, .68f});
+    // Three isolated diagnostic overrides; normal mode is always the default.
+    const GLfloat direction[] = {spotMode == 3 ? -.55f : 0.f, -.18f, -1.f};
+    glLightfv(GL_LIGHT4, GL_SPOT_DIRECTION, direction);
+    glLightf(GL_LIGHT4, GL_SPOT_CUTOFF, spotMode == 1 ? 65.f : 36.f);
+    glLightf(GL_LIGHT4, GL_SPOT_EXPONENT, spotMode == 2 ? 2.f : 12.f);
 }
 
 void PhaseThree::drawShadows(const citylab::Frame& frame, float evZ) const {
@@ -528,13 +590,15 @@ void PhaseThree::drawShadows(const citylab::Frame& frame, float evZ) const {
 
     if (frame.daylight > .04f && frame.sunDirection.y > .10f) {
         const auto sun = glm::normalize(frame.sunDirection);
-        const std::array<Quad, 3> casters{{
-            {{{-29.f, 6.1f, 6.f}, {-.5f, 6.1f, 6.f},
-              {-.5f, 6.1f, 26.f}, {-29.f, 6.1f, 26.f}}},
-            {{{-11.4f, 8.2f, -41.f}, {11.4f, 8.2f, -41.f},
-              {11.4f, 8.2f, -29.4f}, {-11.4f, 8.2f, -29.4f}}},
-            {{{-20.f, 4.1f, -7.f}, {-14.f, 4.1f, -7.f},
-              {-14.f, 4.1f, 1.f}, {-20.f, 4.1f, 1.f}}}
+        const std::array<Quad,4> casters{{
+            {{fuelRoofCorner(-1,6.5f),{-15.f,5.94f,6.5f},
+              {-15.f,5.94f,25.5f},fuelRoofCorner(-1,25.5f)}},
+            {{{-15.f,5.94f,6.5f},fuelRoofCorner(1,6.5f),
+              fuelRoofCorner(1,25.5f),{-15.f,5.94f,25.5f}}},
+            {{{-11.3f,8.35f,-40.65f},{11.3f,8.35f,-40.65f},
+              {11.3f,8.35f,-29.35f},{-11.3f,8.35f,-29.35f}}},
+            {{{-19.875f,4.215f,-6.61f},{-14.125f,4.215f,-6.61f},
+              {-14.125f,4.215f,.61f},{-19.875f,4.215f,.61f}}}
         }};
         for (const auto& caster : casters) {
             std::vector<glm::vec3> shadow;
@@ -545,8 +609,17 @@ void PhaseThree::drawShadows(const citylab::Frame& frame, float evZ) const {
         }
     }
 
+    if (frame.daylight > .04f && frame.sunDirection.y > .10f) {
+        std::vector<glm::vec3> shadow;
+        for (float dx : {-1.02f, 1.02f}) {
+            shadow.push_back(directionalShadowPoint({21.f+dx,1.42f,evZ-2.2f},frame.sunDirection));
+            shadow.push_back(directionalShadowPoint({21.f+dx,1.42f,evZ+2.2f},frame.sunDirection));
+        }
+        std::swap(shadow[2],shadow[3]);
+        drawShadow(clipToPlot(std::move(shadow)), {.055f,.065f,.075f}, .30f);
+    }
     if (frame.daylight < .42f) {
-        const glm::vec3 source{21.f, 6.1f, -2.6f};
+        const glm::vec3 source{21.f, 3.75f, -2.6f};
         const std::array<glm::vec3, 4> carTop{{
             {21.f - 1.02f, 1.42f, evZ - 2.2f},
             {21.f + 1.02f, 1.42f, evZ - 2.2f},
@@ -562,7 +635,7 @@ void PhaseThree::drawShadows(const citylab::Frame& frame, float evZ) const {
             shadow.push_back(point);
         }
         if (valid)
-            drawShadow(clipToPlot(std::move(shadow)), {.025f, .030f, .035f}, .58f);
+            drawShadow(clipToPlot(std::move(shadow)), {.025f, .030f, .035f}, .42f);
     }
     glDepthMask(GL_TRUE);
     glPopAttrib();
@@ -591,6 +664,18 @@ void PhaseThree::drawNightFixtures(const citylab::Frame& frame, float evZ) const
     glEnd();
     glPopAttrib();
 
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT);
+    setMaterial(matteSpecular,0.f,emission*.85f);
+    for (float side : {-1.f,1.f}) {
+        for (float z : {34.f,26.f,16.f,5.f,-6.f,-18.f,-26.f})
+            drawing::block(side*1.68f,.052f,z,.09f,.033f,.62f,{.88f,.76f,.48f});
+        drawing::block(side*2.18f,2.4f,-29.12f,.09f,.68f,.025f,{1.f,.84f,.57f});
+    }
+    // Warm wayfinding bars aligned with the actual entrance pylon.
+    for (float y : {5.14f,7.44f})
+        drawing::block(-11.9f+.09f*(y-.44f),y,45.21f,1.65f,.11f,.038f,{1.f,.72f,.28f});
+    glPopAttrib();
+
     const auto horizontal = [&](float x0, float x1, float z0, float z1,
                                 Color glow) {
         glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT |
@@ -608,6 +693,10 @@ void PhaseThree::drawNightFixtures(const citylab::Frame& frame, float evZ) const
         glPopAttrib();
     };
     horizontal(-25.f, -5.f, 10.1f, 10.34f, emission);
+    glPushAttrib(GL_LIGHTING_BIT | GL_CURRENT_BIT);
+    setMaterial(satinSpecular,satinShininess,emission);
+    drawing::block(0.f,3.54f,-29.03f,4.35f,.075f,.055f,{1.f,.85f,.55f});
+    glPopAttrib();
     horizontal(-25.f, -5.f, 21.65f, 21.89f, emission);
 
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT | GL_TEXTURE_BIT);
@@ -616,10 +705,12 @@ void PhaseThree::drawNightFixtures(const citylab::Frame& frame, float evZ) const
     glColor3f(.84f, .94f, 1.f);
     glBegin(GL_QUADS);
     glNormal3f(0, -1, 0);
-    glVertex3f(11.f, 3.90f, -7.10f);
-    glVertex3f(27.f, 3.90f, -7.10f);
-    glVertex3f(27.f, 3.90f, 1.90f);
-    glVertex3f(11.f, 3.90f, 1.90f);
+    for (float x : {6.f,16.f,26.f}) {
+        glVertex3f(x-2.f,3.94f,-1.47f);
+        glVertex3f(x+2.f,3.94f,-1.47f);
+        glVertex3f(x+2.f,3.94f,-1.32f);
+        glVertex3f(x-2.f,3.94f,-1.32f);
+    }
     glEnd();
     glPopAttrib();
 
@@ -630,16 +721,16 @@ void PhaseThree::drawNightFixtures(const citylab::Frame& frame, float evZ) const
     glBegin(GL_QUADS);
     glNormal3f(0, 0, -1);
     for (float x : {20.50f, 21.50f}) {
-        glVertex3f(x - .18f, .50f, evZ - 2.08f);
-        glVertex3f(x + .18f, .50f, evZ - 2.08f);
-        glVertex3f(x + .18f, .80f, evZ - 2.08f);
-        glVertex3f(x - .18f, .80f, evZ - 2.08f);
+        glVertex3f(x - .18f, .50f, evZ - 2.18f);
+        glVertex3f(x - .18f, .80f, evZ - 2.18f);
+        glVertex3f(x + .18f, .80f, evZ - 2.18f);
+        glVertex3f(x + .18f, .50f, evZ - 2.18f);
     }
     glEnd();
     glPopAttrib();
 }
 
-void PhaseThree::drawNormalOverlay() const {
+void PhaseThree::drawNormalOverlay(const citylab::Frame& frame) const {
     glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LINE_BIT | GL_TEXTURE_BIT |
                  GL_LIGHTING_BIT);
     glDisable(GL_LIGHTING);
@@ -658,6 +749,19 @@ void PhaseThree::drawNormalOverlay() const {
     emit(*roofMesh_, {0, 0, 0});
     emit(*tankMesh_, {-27.65f, .26f, -31.4f});
     glEnd();
+    glPushMatrix();
+    glTranslatef(roofMidpoint_.x, roofMidpoint_.y+.06f, roofMidpoint_.z);
+    glColor3f(1,.36f,.04f);
+    citylab::shapes::sphere(.12f,8,4);
+    glPopMatrix();
+    if (frame.daylight > .04f && frame.sunDirection.y > .10f) {
+        const auto p=directionalShadowPoint(fuelRoofCorner(-1,6.5f),frame.sunDirection);
+        if (std::abs(p.x)<39.4f && std::abs(p.z)<49.4f) {
+            glPushMatrix(); glTranslatef(p.x,.17f,p.z);
+            citylab::shapes::sphere(.12f,8,4);
+            glPopMatrix();
+        }
+    }
     glPopAttrib();
 }
 

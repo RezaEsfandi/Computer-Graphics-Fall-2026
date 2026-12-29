@@ -14,20 +14,23 @@ public:
     void init(citylab::Context& ctx);
 
     void drawTexturedPlane(unsigned texture, float x, float y, float z,
-                           float width, float depth, float repeatsPerMeter) const;
+                           float width, float depth, float repeatsPerMeter, bool mipmaps = true) const;
     void drawStaticGeometry(bool flatRoofNormals) const;
     void applyTextureFiltering(bool mipmapsEnabled) const;
     void configureLights(const citylab::Frame& frame, float evZ,
-                         bool includeAmbient) const;
+                         bool includeAmbient, int spotMode = 0) const;
     void drawShadows(const citylab::Frame& frame, float evZ) const;
     void drawNightFixtures(const citylab::Frame& frame, float evZ) const;
-    void drawNormalOverlay() const;
+    void drawNormalOverlay(const citylab::Frame& frame) const;
 
     unsigned asphaltTexture() const { return asphalt_; }
     unsigned paverTexture() const { return pavers_; }
     unsigned steelTexture() const { return steel_; }
 
 private:
+    glm::vec3 roofMidpoint_{};
+    unsigned roofLists_[2]{};
+    mutable int mipmapState_ = -1;
     unsigned asphalt_ = 0;
     unsigned pavers_ = 0;
     unsigned roof_ = 0;
