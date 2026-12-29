@@ -4,6 +4,6 @@
 
 namespace team22 {
 void drawBranchingTree(citylab::Context& ctx, float x, float z, float heading);
-void drawWaterTank(citylab::Context& ctx, float x, float z);
+void drawWaterTank(citylab::Context& ctx, float x, float z, unsigned steelTexture);
 void drawMixedPlanting(float x, float y, float z, float width, float depth, unsigned theme);
 }

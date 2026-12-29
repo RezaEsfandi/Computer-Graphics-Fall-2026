@@ -9,6 +9,7 @@
 #include "WashStation.h"
 #include "Motion.h"
 #include "ServiceCycles.h"
+#include "PhaseThree.h"
 
 #include <algorithm>
 #include <array>
@@ -699,7 +700,7 @@ void fuelLaneMarkings(float gateDepth) {
         paving(x, .033f, gateDepth - 14.75f, 1.58f, .14f, exitPaint);
 }
 
-void terrain(Context& ctx) {
+void terrain(Context& ctx, const PhaseThree& phaseThree) {
     const auto& plot = ctx.plot();
     const float halfWidth = plot.width / 2;
     const float halfDepth = plot.depth / 2;
@@ -707,8 +708,10 @@ void terrain(Context& ctx) {
     constexpr float drivewayLength = 11.f;
     constexpr float rearVerge = 8.f;
     // The driveway and the central asphalt meet at one edge without overlapping.
-    paving(0, .016f, (rearVerge - drivewayLength) / 2,
-           plot.width - 12, plot.depth - rearVerge - drivewayLength, asphalt);
+    phaseThree.drawTexturedPlane(
+        phaseThree.asphaltTexture(), 0, .016f,
+        (rearVerge - drivewayLength) / 2,
+        plot.width - 12, plot.depth - rearVerge - drivewayLength, .55f);
     // Keep the entire gate clear and flare into the forecourt before the
     // pedestrian spine begins. The city owns the sidewalk beyond the gate.
     const float throat = plot.gateWidth / 2;
@@ -719,9 +722,10 @@ void terrain(Context& ctx) {
     }};
     color(asphalt);
     prism(driveway, .015f, .018f);
-    // Brushed concrete at the pumps, sandstone at the building, and asphalt
-    // reserved for moving vehicles. Narrow joints keep the scale legible.
-    paving(-15, .022f, fuelDepth, 28.1f, 18.4f, {.60f, .61f, .58f});
+    // Textured concrete at the pumps, sandstone at the building, and a
+    // separate asphalt texture on the moving-vehicle lanes.
+    phaseThree.drawTexturedPlane(phaseThree.paverTexture(), -15, .022f,
+                                 fuelDepth, 28.1f, 18.4f, .25f);
     for (int i = -4; i <= 4; ++i)
         paving(-15, .024f, fuelDepth + i * 2.15f, 28.0f, .030f, {.43f, .45f, .43f});
     for (float x : {-28.8f, -1.2f})
@@ -733,7 +737,8 @@ void terrain(Context& ctx) {
     for (int i = -5; i <= 5; ++i)
         paving(i * 2.f, .024f, -27.85f, .027f, 3.48f, {.52f, .51f, .48f});
     paving(0, .021f, -26.4f, 46, 1.5f, concrete);
-    paving(0, .022f, -.75f, 3.46f, 51.5f, {.44f, .47f, .45f});
+    phaseThree.drawTexturedPlane(phaseThree.paverTexture(), 0, .022f, -.75f,
+                                 3.46f, 51.5f, .25f);
     for (float side : {-1.f, 1.f}) {
         paving(side * 1.68f, .033f, -.75f, .11f, 51.5f, {.91f, .79f, .44f});
         paving(side * 1.68f, .033f, -27.96f, .11f, 3.10f, {.91f, .79f, .44f});
@@ -792,6 +797,7 @@ void terrain(Context& ctx) {
 class FuelStation : public citylab::Zone {
 public:
     void init(citylab::Context& ctx) override {
+        phaseThree_.init(ctx);
         for (float x : {-24.f, -15.f, -6.f}) {
             for (float z : {-6.f, 6.f})
                 ctx.addCollider({x - .24f, 0, z + fuelDepth - .30f}, {x + .24f, 5.3f + std::abs(x + 15) * .194f, z + fuelDepth + .30f});
@@ -808,7 +814,7 @@ public:
 
         scenery_ = glGenLists(1);
         glNewList(scenery_, GL_COMPILE);
-        terrain(ctx);
+        terrain(ctx, phaseThree_);
         route_.drawQueueMarking();
         canopy(ctx);
         wash_.build(ctx);
@@ -816,7 +822,7 @@ public:
         gateBase(ctx, deliveryGate);
         buildStaffFacilities(ctx, -6.f, fuelDepth + 3.6f);
         buildTankerBay(ctx);
-        drawWaterTank(ctx, -27.65f, -31.4f);
+        drawWaterTank(ctx, -27.65f, -31.4f, phaseThree_.steelTexture());
         chargingShelter();
         buildWaitingTerrace(ctx);
         buildServiceBuilding(ctx);
@@ -852,6 +858,8 @@ public:
         seconds_ = 0;
         barrierMotion_.reset();
         showRoute_ = toggleBarrier_ = toggleRoute_ = false;
+        showNormals_ = flatRoofNormals_ = false;
+        mipmapsEnabled_ = ambientEnabled_ = true;
         chargePhase_ = 0;
         ev_ = EvCycle::at(0);
         tanker_ = TankerCycle::at(0);
@@ -864,14 +872,35 @@ public:
     void onKey(int key) override {
         if (key == 'b') toggleBarrier_ = !toggleBarrier_;
         if (key == 'p') toggleRoute_ = !toggleRoute_;
+        if (key == '1') showNormals_ = !showNormals_;
+        if (key == 'n') flatRoofNormals_ = !flatRoofNormals_;
+        if (key == 'm') mipmapsEnabled_ = !mipmapsEnabled_;
+        if (key == 'i') ambientEnabled_ = !ambientEnabled_;
     }
 
-    void draw(const citylab::Context&) const override {
+    void draw(const citylab::Context& ctx) const override {
+        glPushAttrib(GL_ENABLE_BIT | GL_LIGHTING_BIT | GL_TEXTURE_BIT |
+                     GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        phaseThree_.applyTextureFiltering(mipmapsEnabled_);
+        phaseThree_.configureLights(ctx.frame(), ev_.z, ambientEnabled_);
         glCallList(scenery_);
+        phaseThree_.drawStaticGeometry(flatRoofNormals_);
+        phaseThree_.drawShadows(ctx.frame(), ev_.z);
+        phaseThree_.drawNightFixtures(ctx.frame(), ev_.z);
+        glPushAttrib(GL_LIGHTING_BIT);
+        const GLfloat polished[] = {.90f, .94f, .96f, 1.f};
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, polished);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 72.f);
         route_.drawVehicle();
         drawEvService(ev_);
+        glPopAttrib();
+        glPushAttrib(GL_LIGHTING_BIT);
+        const GLfloat satin[] = {.37f, .40f, .40f, 1.f};
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, satin);
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 12.f);
         drawChargingFlow(ev_,chargePhase_);
         drawTankerService(tanker_);
+        glPopAttrib();
         if (showRoute_) route_.drawGuide();
         wash_.draw();
         barrier(washGate, std::max(barrierMotion_.angle(),route_.pose().gateAngle));
@@ -879,10 +908,13 @@ public:
         drawRefueling(-6.f, fuelDepth + 3.6f, refuel_);
         drawFuelMeter(-6.f, fuelDepth + 3.6f, refuel_);
         drawShopCycle(shop_);
+        if (showNormals_) phaseThree_.drawNormalOverlay();
+        glPopAttrib();
     }
 
 private:
     GLuint scenery_ = 0;
+    PhaseThree phaseThree_;
     ServiceRoute route_;
     WashStation wash_;
     double seconds_ = 0;
@@ -893,6 +925,10 @@ private:
     RefuelPose refuel_ = RefuelPose::at(0);
     ShopCycle shop_ = ShopCycle::at(0);
     bool toggleBarrier_ = false, showRoute_ = false, toggleRoute_ = false;
+    bool showNormals_ = false;
+    bool flatRoofNormals_ = false;
+    bool mipmapsEnabled_ = true;
+    bool ambientEnabled_ = true;
 };
 }  // namespace team22
 

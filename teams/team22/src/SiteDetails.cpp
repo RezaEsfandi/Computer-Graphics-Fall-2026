@@ -47,25 +47,42 @@ glm::vec3 rotateProfilePoint(float radius, float height, int slice) {
     return {radius * std::cos(angle), height, -radius * std::sin(angle)};
 }
 
-void tankVertex(TankRing ring, int slice) {
+void tankVertex(TankRing ring, int slice, bool cap = false) {
     const auto p = rotateProfilePoint(ring.radius, ring.height, slice);
+    if (cap) {
+        glTexCoord2f(.5f + p.x / (2.f * ring.radius),
+                     .5f - p.z / (2.f * ring.radius));
+    } else {
+        const float repeats = std::max(
+            1.f, std::round(2.f * 3.14159265359f * ring.radius / .85f));
+        glTexCoord2f(repeats * (static_cast<float>(slice) / tankSlices),
+                     ring.height / .75f);
+    }
     glVertex3f(p.x, p.y, p.z);
 }
 
 void tankCap(TankRing ring, int direction) {
     glNormal3f(0, static_cast<float>(direction), 0);
     glBegin(GL_TRIANGLE_FAN);
+    glTexCoord2f(.5f, .5f);
     glVertex3f(0, ring.height, 0);
     for (int slice = 0; slice <= tankSlices; ++slice)
-        tankVertex(ring, tankSlices + direction * slice);
+        tankVertex(ring, tankSlices + direction * slice, true);
     glEnd();
 }
 
-void tankShell() {
+void tankShell(unsigned texture) {
+    glPushAttrib(GL_ENABLE_BIT | GL_TEXTURE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT);
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    const GLfloat polished[] = {.90f, .93f, .94f, 1.f};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, polished);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, 72.f);
     for (std::size_t row = 1; row < tankProfile.size(); ++row) {
         const auto lower = tankProfile[row - 1];
         const auto upper = tankProfile[row];
-        color(row % 2 == 0 ? Color{.76f, .79f, .76f} : Color{.84f, .86f, .81f});
+        color({1.f, 1.f, 1.f});
         glBegin(GL_QUAD_STRIP);
         for (int slice = 0; slice <= tankSlices; ++slice) {
             const auto normal = glm::normalize(rotateProfilePoint(
@@ -76,9 +93,10 @@ void tankShell() {
         }
         glEnd();
     }
-    color({.81f, .83f, .79f});
+    color({1.f, 1.f, 1.f});
     tankCap(tankProfile.front(), -1);
     tankCap(tankProfile.back(), 1);
+    glPopAttrib();
 }
 }  // namespace
 
@@ -92,12 +110,13 @@ void drawBranchingTree(citylab::Context& ctx, float x, float z, float heading) {
                     {x + trunkRadius, trunkLength, z + trunkRadius});
 }
 
-void drawWaterTank(citylab::Context& ctx, float x, float z) {
+void drawWaterTank(citylab::Context& ctx, float x, float z,
+                   unsigned steelTexture) {
     glPushMatrix();
     glTranslatef(x, 0, z);
     block(0, .13f, 0, 3.15f, .26f, 3.15f, {.59f, .61f, .57f});
     glTranslatef(0, .26f, 0);
-    tankShell();
+    tankShell(steelTexture);
     block(0, 1.53f, 1.37f, .80f, .26f, .09f, {.07f, .44f, .36f});
     for (float y : {1.47f, 1.58f})
         block(0, y, 1.419f, .48f, .025f, .012f, {.92f, .94f, .87f});
